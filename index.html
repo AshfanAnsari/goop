@@ -62,11 +62,16 @@ input[type=color]::-webkit-color-swatch{border:1px solid var(--line);border-radi
 /* hints + toast */
 .hints{position:fixed;left:16px;bottom:14px;z-index:15;font-size:12px;color:var(--muted);line-height:1.7;pointer-events:none}
 .hints b{color:var(--ink);font-weight:500}
+.mcp{position:fixed;right:16px;bottom:14px;z-index:30;display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 6px 5px 14px;backdrop-filter:blur(8px);font-size:12.5px;color:var(--muted)}
+.mcp .dot{width:8px;height:8px;border-radius:50%;background:#555}
+.mcp.on .dot{background:#7ac74f}
+.mcp .btn{min-height:28px;padding:0 12px;font-size:12px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);z-index:40;background:var(--ink);color:#111;padding:9px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 #nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--muted)}
 @media (max-width:809px){
   .hints{display:none}
+  .mcp{bottom:auto;top:64px;right:12px}
   .brand span{display:none}
   .brand b{font-size:19px}
   .bar{padding:10px 12px;gap:6px;flex-wrap:wrap}
@@ -81,6 +86,7 @@ input[type=color]::-webkit-color-swatch{border:1px solid var(--line);border-radi
 <header class="bar">
   <div class="brand"><b>GOOP<i>®</i></b><span>our womp — free forever</span></div>
   <button class="btn accent" id="addBtn" type="button">+ Add blob</button>
+  <button class="btn" id="slabBtn" type="button">+ Slab</button>
   <button class="btn" id="undoBtn" type="button">Undo</button>
   <button class="btn" id="saveBtn" type="button">Save</button>
   <button class="btn" id="loadBtn" type="button">Load</button>
@@ -119,9 +125,11 @@ input[type=color]::-webkit-color-swatch{border:1px solid var(--line);border-radi
     </div>
     <h3 style="margin-top:14px">Colour</h3>
     <div class="swatches" id="swatches"></div>
+    <p class="small" style="margin:8px 0 0">Paints the selected blob — or every blob if none is selected.</p>
   </div>
 </aside>
 
+<div class="mcp" id="mcpPill"><span class="dot" id="mcpDot"></span><span id="mcpTxt">MCP off</span><button class="btn" id="mcpBtn" type="button">Connect</button></div>
 <div class="hints"><b>Drag</b> a blob to move it · <b>Shift+drag</b> up/down · <b>Drag space</b> to orbit · <b>Scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl+Z</b> undo</div>
 <div class="toast" id="toast" role="status"></div>
 <div id="nogl"><p>This device could not start WebGL, so GOOP can't render here.<br>Try a recent Chrome, Edge, Firefox or Safari.</p></div>
@@ -182,9 +190,9 @@ controls.enableDamping = true; controls.dampingFactor = 0.08;
 controls.minDistance = 4; controls.maxDistance = 22; controls.maxPolarAngle = Math.PI * 0.62;
 
 /* ---------- material & sculpture ---------- */
-const material = new THREE.MeshPhysicalMaterial({ color:0xF2EFE9, roughness:0.92, metalness:0 });
+const material = new THREE.MeshPhysicalMaterial({ color:0xffffff, vertexColors:true, roughness:0.92, metalness:0 });
 const RES = innerWidth < 810 ? 44 : 56;
-const effect = new MarchingCubes(RES, material, false, false, 50000);
+const effect = new MarchingCubes(RES, material, false, true, 50000);
 effect.scale.setScalar(SCALE);
 effect.frustumCulled = false;
 scene.add(effect);
@@ -199,9 +207,9 @@ const COLOURS = ['#F2EFE9','#EE6A12','#839E36','#7FB2D9','#E8A2B4','#F2C230','#B
 
 /* ---------- state ---------- */
 const starter = () => ([
-  { x:0,    y:-1.15, z:0,    r:1.5,  carve:false },
-  { x:-1.35, y:-1.65, z:0.35, r:1.0,  carve:false },
-  { x:1.25, y:-1.75, z:-0.25, r:0.9,  carve:false }
+  { x:0,    y:-1.15, z:0,    r:1.5,  carve:false, c:'#F2EFE9' },
+  { x:-1.35, y:-1.65, z:0.35, r:1.0,  carve:false, c:'#F2EFE9' },
+  { x:1.25, y:-1.75, z:-0.25, r:0.9,  carve:false, c:'#F2EFE9' }
 ]);
 let blobs = starter();
 let blend = 55, finish = 'clay', colour = '#F2EFE9';
@@ -216,12 +224,14 @@ try {
 } catch(e) {}
 
 const iso = () => 130 - blend * 1.05;               // blend 0..100 → isolation 130..25
+const _col = new THREE.Color();
 function rebuild() {
   effect.isolation = iso();
   effect.reset();
   for (const b of blobs) {
     const strength = (iso() + SUBTRACT) * Math.pow(b.r / 10, 2);
-    effect.addBall((b.x/SCALE + 1)/2, (b.y/SCALE + 1)/2, (b.z/SCALE + 1)/2, b.carve ? -strength : strength, SUBTRACT);
+    _col.set(b.c || '#F2EFE9');
+    effect.addBall((b.x/SCALE + 1)/2, (b.y/SCALE + 1)/2, (b.z/SCALE + 1)/2, b.carve ? -strength : strength, SUBTRACT, _col);
   }
   effect.update();
   dirty = false;
@@ -277,12 +287,12 @@ for (const c of COLOURS) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'sw'; b.style.background = c; b.dataset.c = c;
   b.setAttribute('aria-label', 'Colour ' + c);
-  b.onclick = () => { colour = c; material.color.set(c); syncUI(); persist(); };
+  b.onclick = () => setPaint(c);
   swWrap.appendChild(b);
 }
 const customColour = document.createElement('input');
 customColour.type = 'color'; customColour.setAttribute('aria-label', 'Custom colour');
-customColour.oninput = () => { colour = customColour.value; material.color.set(colour); syncUI(); persist(); };
+customColour.oninput = () => setPaint(customColour.value);
 swWrap.appendChild(customColour);
 
 function syncUI() {
@@ -297,8 +307,9 @@ function syncUI() {
     $('#modeCarve').setAttribute('aria-pressed', String(b.carve));
   }
   document.querySelectorAll('#finishes .chip').forEach(ch => ch.setAttribute('aria-pressed', String(ch.dataset.f === finish)));
-  document.querySelectorAll('.sw').forEach(s => s.setAttribute('aria-pressed', String(s.dataset.c.toLowerCase() === colour.toLowerCase())));
-  customColour.value = colour;
+  const paint = (blobs[selected] && blobs[selected].c) || colour;
+  document.querySelectorAll('.sw').forEach(s => s.setAttribute('aria-pressed', String(s.dataset.c.toLowerCase() === paint.toLowerCase())));
+  customColour.value = paint;
   applyFinish();
 }
 function applyFinish() {
@@ -306,8 +317,13 @@ function applyFinish() {
   Object.assign(material, { roughness:f.roughness, metalness:f.metalness, clearcoat:f.clearcoat, clearcoatRoughness:f.clearcoatRoughness });
   material.sheen = f.sheen; material.sheenRoughness = 0.5;
   material.sheenColor = new THREE.Color(0xffffff);
-  material.color.set(colour);
   material.needsUpdate = true;
+}
+function setPaint(hex) {
+  colour = hex;
+  const b = blobs[selected];
+  if (b) b.c = hex; else blobs.forEach(x => x.c = hex);
+  dirty = true; syncUI(); persist();
 }
 document.querySelectorAll('#finishes .chip').forEach(ch => ch.onclick = () => { finish = ch.dataset.f; applyFinish(); syncUI(); persist(); });
 
@@ -337,9 +353,31 @@ function deleteSelected() {
   pushHistory(); syncUI(); dirty = true; persist();
 }
 $('#addBtn').onclick = () => {
-  blobs.push({ x: (Math.random() * 1.6 - 0.8), y: -0.6, z: (Math.random() * 1.6 - 0.8), r: 1.1, carve: false });
+  blobs.push({ x: (Math.random() * 1.6 - 0.8), y: -0.6, z: (Math.random() * 1.6 - 0.8), r: 1.1, carve: false, c: colour });
   selected = blobs.length - 1; pushHistory(); syncUI(); dirty = true; persist();
   toast('Blob added — drag it into place');
+};
+/* a slab = a grid of fused balls forming a rounded box (book covers, pages, bases) */
+function addSlab(cx, cy, cz, w, d, r, hex) {
+  const spacing = r * 0.95;
+  const nx = Math.max(1, Math.round(w / spacing)), nz = Math.max(1, Math.round(d / spacing));
+  let n = 0;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    blobs.push({
+      x: cx + (nx === 1 ? 0 : -w / 2 + (w * i) / (nx - 1)),
+      y: cy,
+      z: cz + (nz === 1 ? 0 : -d / 2 + (d * j) / (nz - 1)),
+      r, carve: false, c: hex
+    });
+    n++;
+  }
+  return n;
+}
+$('#slabBtn').onclick = () => {
+  pushHistory();
+  const n = addSlab(0, -1.5, 0, 3.2, 2.2, 0.5, colour);
+  selected = blobs.length - 1; syncUI(); dirty = true; persist();
+  toast(`Slab added — ${n} fused blobs`);
 };
 $('#undoBtn').onclick = () => {
   const prev = history.pop();
@@ -370,6 +408,7 @@ function buildExportGeometry() {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(effect.positionArray.slice(0, n * 3), 3));
   g.setAttribute('normal', new THREE.BufferAttribute(effect.normalArray.slice(0, n * 3), 3));
+  if (effect.colorArray) g.setAttribute('color', new THREE.BufferAttribute(effect.colorArray.slice(0, n * 3), 3));
   g.scale(SCALE, SCALE, SCALE);
   return g;
 }
@@ -377,7 +416,8 @@ window.__goop = { effect, blobs: () => blobs, exportStats: () => {
   const g = buildExportGeometry(); g.computeBoundingBox();
   const b = g.boundingBox, s = v => Math.round(v * 100) / 100;
   return { verts: g.getAttribute('position').count, min: [s(b.min.x), s(b.min.y), s(b.min.z)], max: [s(b.max.x), s(b.max.y), s(b.max.z)] };
-} };
+},
+  setCam: (x, y, z, tx = 0, ty = -1.4, tz = 0) => { camera.position.set(x, y, z); controls.target.set(tx, ty, tz); } };
 $('#glbBtn').onclick = () => {
   if (!effect.count) { toast('Nothing to export yet'); return; }
   const mesh = new THREE.Mesh(buildExportGeometry(), material.clone());
@@ -386,15 +426,20 @@ $('#glbBtn').onclick = () => {
     err => { console.error(err); toast('GLB export failed in this browser'); },
     { binary:true });
 };
-$('#pngBtn').onclick = () => {
-  const w = innerWidth, h = innerHeight;
-  ground.visible = false; ring.visible = false; scene.background = null;
-  renderer.setPixelRatio(2); renderer.render(scene, camera);
-  renderer.domElement.toBlob(b => {
-    download(b, 'goop.png'); toast('PNG exported with transparent background');
-    ground.visible = true; scene.background = new THREE.Color(0x101010);
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); syncProxies();
+function renderTransparentPNG() {
+  return new Promise(res => {
+    ground.visible = false; ring.visible = false; scene.background = null;
+    renderer.setPixelRatio(2); renderer.render(scene, camera);
+    renderer.domElement.toBlob(b => {
+      ground.visible = true; scene.background = new THREE.Color(0x101010);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); syncProxies();
+      res(b);
+    });
   });
+}
+$('#pngBtn').onclick = async () => {
+  download(await renderTransparentPNG(), 'goop.png');
+  toast('PNG exported with transparent background');
 };
 
 /* ---------- dragging ---------- */
@@ -447,6 +492,101 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('#undoBtn').click(); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); $('#dupBtn').click(); }
 });
+
+/* ---------- MCP live bridge ----------
+   The page connects (WebSocket) to the goop-mcp server running next to the
+   agent; tools then drive this live page: read/write the scene, add blobs and
+   slabs, set finish/blend, export GLB/PNG. Open with ?mcp=1 to auto-connect. */
+function bufToB64(buf) {
+  const bytes = new Uint8Array(buf); let bin = '';
+  for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
+  return btoa(bin);
+}
+const bridge = {
+  ping: () => ({ ok: true, blobs: blobs.length, verts: effect.count }),
+  getScene: () => JSON.parse(snapshot()),
+  setScene: s => { pushHistory(); applyState(JSON.stringify(s)); return { ok: true, blobs: blobs.length }; },
+  clear: () => { pushHistory(); blobs = []; selected = -1; dirty = true; syncUI(); persist(); return { ok: true }; },
+  addBlob: p => {
+    const b = { x:+p.x || 0, y:+p.y || 0, z:+p.z || 0, r:+p.r || 1, carve: !!p.carve, c: p.c || colour };
+    blobs.push(b); selected = blobs.length - 1; pushHistory(); dirty = true; syncUI(); persist();
+    return { index: selected, blob: b };
+  },
+  addSlab: p => {
+    pushHistory();
+    const n = addSlab(+p.x || 0, +p.y || 0, +p.z || 0, +p.w || 3, +p.d || 2, +p.r || 0.4, p.c || colour);
+    dirty = true; syncUI(); persist();
+    return { added: n, blobs: blobs.length };
+  },
+  updateBlob: p => {
+    const b = blobs[p.i]; if (!b) throw new Error('no blob at index ' + p.i);
+    for (const k of ['x', 'y', 'z', 'r']) if (p[k] !== undefined) b[k] = +p[k];
+    if (p.carve !== undefined) b.carve = !!p.carve;
+    if (p.c !== undefined) b.c = p.c;
+    dirty = true; syncUI(); persist();
+    return { blob: b };
+  },
+  deleteBlob: p => {
+    if (!blobs[p.i]) throw new Error('no blob at index ' + p.i);
+    blobs.splice(p.i, 1); selected = -1; dirty = true; syncUI(); persist();
+    return { blobs: blobs.length };
+  },
+  setBlend: p => { blend = Math.max(0, Math.min(100, +p.v)); dirty = true; syncUI(); persist(); return { blend }; },
+  setFinish: p => {
+    const key = String(p.name || '').toLowerCase();
+    if (!FINISHES[key]) throw new Error('unknown finish: ' + p.name);
+    finish = key; applyFinish(); syncUI(); persist();
+    return { finish };
+  },
+  stats: () => ({ blobs: blobs.length, verts: effect.count, blend, finish }),
+  exportGLB: () => new Promise((resolve, reject) => {
+    if (!effect.count) return reject(new Error('scene is empty'));
+    const mesh = new THREE.Mesh(buildExportGeometry(), material.clone());
+    new GLTFExporter().parse(mesh,
+      out => resolve({ base64: bufToB64(out), verts: effect.count }),
+      err => reject(err instanceof Error ? err : new Error(String(err))),
+      { binary: true });
+  }),
+  exportPNG: async () => {
+    const blob = await renderTransparentPNG();
+    return { base64: bufToB64(await blob.arrayBuffer()) };
+  }
+};
+let mcpWs = null, mcpAuto = false, mcpRetry = null;
+function mcpSetUI(on, label) {
+  $('#mcpPill').classList.toggle('on', on);
+  $('#mcpTxt').textContent = label;
+  $('#mcpBtn').textContent = on ? 'Disconnect' : 'Connect';
+}
+function mcpConnect() {
+  mcpSetUI(false, 'MCP connecting…');
+  const ws = new WebSocket('ws://127.0.0.1:3940');
+  mcpWs = ws;
+  ws.onopen = () => mcpSetUI(true, 'MCP connected');
+  ws.onclose = () => {
+    if (mcpWs === ws) mcpWs = null;
+    mcpSetUI(false, 'MCP off');
+    if (mcpAuto) { clearTimeout(mcpRetry); mcpRetry = setTimeout(mcpConnect, 3000); } // auto mode: keep trying until the server appears
+  };
+  ws.onerror = () => mcpSetUI(false, 'MCP — server not found');
+  ws.onmessage = async ev => {
+    let msg; try { msg = JSON.parse(ev.data); } catch { return; }
+    const fn = bridge[msg.method];
+    try {
+      if (!fn) throw new Error('unknown method: ' + msg.method);
+      const result = await fn(msg.params || {});
+      ws.send(JSON.stringify({ id: msg.id, result }));
+    } catch (e) {
+      ws.send(JSON.stringify({ id: msg.id, error: String(e && e.message || e) }));
+    }
+  };
+}
+$('#mcpBtn').onclick = () => {
+  mcpAuto = false; clearTimeout(mcpRetry);
+  if (mcpWs) { mcpWs.close(); mcpWs = null; mcpSetUI(false, 'MCP off'); }
+  else mcpConnect();
+};
+if (new URLSearchParams(location.search).get('mcp') === '1') { mcpAuto = true; mcpConnect(); }
 
 /* ---------- loop ---------- */
 addEventListener('resize', () => {
