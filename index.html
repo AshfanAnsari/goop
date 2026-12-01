@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101010">
+<title>GOOP — our womp · free goop modeller</title>
+<meta name="description" content="A free, self-owned browser goop modeller. Squish blobs together, carve them, export GLB. No account, no watermark.">
+<link rel="stylesheet" href="fonts.css">
+<style>
+:root{
+  --bg:#101010; --panel:rgba(22,22,22,.86); --line:#2c2c2c; --ink:#f2efe9;
+  --muted:#9a958a; --accent:#EE6A12; --radius:14px;
+  --font:"Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:1px solid var(--accent);outline-offset:2px}
+#stage{position:fixed;inset:0}
+#stage canvas{display:block}
+.cap{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+/* top bar */
+.bar{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px 16px;pointer-events:none}
+.bar>*{pointer-events:auto}
+.brand{display:flex;flex-direction:column;line-height:1.05;margin-right:auto}
+.brand b{font-size:22px;font-weight:400;letter-spacing:-.03em}
+.brand b i{font-style:normal;color:var(--accent)}
+.brand span{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:7px;min-height:36px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:var(--panel);backdrop-filter:blur(8px);font-size:13px;transition:background .25s,color .25s,border-color .25s}
+.btn:hover{border-color:#4a4a4a}
+.btn.accent{background:var(--accent);border-color:var(--accent);color:#14100b;font-weight:600}
+.btn.accent:hover{background:#ff7d24}
+.btn:disabled{opacity:.4;cursor:default}
+/* side panel */
+.panel{position:fixed;top:76px;right:16px;z-index:20;width:248px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);backdrop-filter:blur(10px);padding:16px;display:flex;flex-direction:column;gap:16px;max-height:calc(100dvh - 160px);overflow:auto}
+.panel h3{margin:0 0 8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:400}
+.sect{border-top:1px solid var(--line);padding-top:14px}
+.sect:first-child{border-top:0;padding-top:0}
+.row{display:flex;align-items:center;gap:8px}
+.row.between{justify-content:space-between}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:2px;background:#3d3d3d;border-radius:2px}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--ink);margin-top:-8px;border:0}
+input[type=range]::-moz-range-track{height:2px;background:#3d3d3d}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--ink);border:0}
+.val{font-variant-numeric:tabular-nums;font-size:13px;color:var(--muted);min-width:34px;text-align:right}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{flex:1;min-height:32px;font-size:13px;color:var(--muted);transition:background .2s,color .2s}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#111}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{min-height:30px;padding:0 12px;border:1px solid var(--line);border-radius:999px;font-size:12.5px;color:var(--muted);transition:all .2s}
+.chip[aria-pressed="true"]{background:var(--ink);color:#111;border-color:var(--ink)}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sw{width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0;position:relative}
+.sw[aria-pressed="true"]{border-color:var(--ink)}
+input[type=color]{width:26px;height:26px;border:0;padding:0;background:none;cursor:pointer}
+input[type=color]::-webkit-color-swatch-wrapper{padding:0}
+input[type=color]::-webkit-color-swatch{border:1px solid var(--line);border-radius:50%}
+.small{font-size:12.5px;color:var(--muted);line-height:1.45}
+.danger:hover{border-color:#7a2d1a;color:#ff9a76}
+/* hints + toast */
+.hints{position:fixed;left:16px;bottom:14px;z-index:15;font-size:12px;color:var(--muted);line-height:1.7;pointer-events:none}
+.hints b{color:var(--ink);font-weight:500}
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,16px);z-index:40;background:var(--ink);color:#111;padding:9px 18px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .3s,transform .3s}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+#nogl{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:24px;color:var(--muted)}
+@media (max-width:809px){
+  .hints{display:none}
+  .brand span{display:none}
+  .brand b{font-size:19px}
+  .bar{padding:10px 12px;gap:6px;flex-wrap:wrap}
+  .btn{min-height:34px;padding:0 11px;font-size:12.5px}
+  .panel{top:auto;bottom:10px;right:10px;left:10px;width:auto;max-height:36dvh;padding:12px 14px;gap:10px}
+}
+</style>
+</head>
+<body>
+<div id="stage" aria-label="Goop modelling stage"></div>
+
+<header class="bar">
+  <div class="brand"><b>GOOP<i>®</i></b><span>our womp — free forever</span></div>
+  <button class="btn accent" id="addBtn" type="button">+ Add blob</button>
+  <button class="btn" id="undoBtn" type="button">Undo</button>
+  <button class="btn" id="saveBtn" type="button">Save</button>
+  <button class="btn" id="loadBtn" type="button">Load</button>
+  <button class="btn" id="pngBtn" type="button">PNG</button>
+  <button class="btn accent" id="glbBtn" type="button">Export GLB</button>
+  <input type="file" id="fileIn" accept=".json,application/json" hidden>
+</header>
+
+<aside class="panel" aria-label="Controls">
+  <div class="sect">
+    <h3>Sculpture</h3>
+    <div class="row"><span class="cap" style="min-width:44px">Blend</span><input type="range" id="blend" min="0" max="100" value="55" aria-label="Blend — how softly blobs fuse"><span class="val" id="blendVal">55</span></div>
+    <p class="small" id="sceneInfo">3 blobs · drag one to move it, <b style="color:var(--ink)">Shift+drag</b> lifts it.</p>
+  </div>
+  <div class="sect" id="blobSect">
+    <h3 id="blobTitle">Selected blob</h3>
+    <div class="row"><span class="cap" style="min-width:44px">Size</span><input type="range" id="size" min="30" max="220" value="120" aria-label="Blob size"><span class="val" id="sizeVal">1.2</span></div>
+    <div class="row" style="margin:8px 0">
+      <div class="seg" style="flex:1" role="group" aria-label="Blob mode">
+        <button type="button" id="modeAdd" aria-pressed="true">Add</button>
+        <button type="button" id="modeCarve" aria-pressed="false">Carve</button>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn" id="dupBtn" type="button" style="flex:1;justify-content:center">Duplicate</button>
+      <button class="btn danger" id="delBtn" type="button" style="flex:1;justify-content:center">Delete</button>
+    </div>
+  </div>
+  <div class="sect">
+    <h3>Finish</h3>
+    <div class="chips" id="finishes" role="group" aria-label="Material finish">
+      <button class="chip" type="button" data-f="clay" aria-pressed="true">Clay</button>
+      <button class="chip" type="button" data-f="gloss" aria-pressed="false">Gloss</button>
+      <button class="chip" type="button" data-f="chrome" aria-pressed="false">Chrome</button>
+      <button class="chip" type="button" data-f="candy" aria-pressed="false">Candy</button>
+    </div>
+    <h3 style="margin-top:14px">Colour</h3>
+    <div class="swatches" id="swatches"></div>
+  </div>
+</aside>
+
+<div class="hints"><b>Drag</b> a blob to move it · <b>Shift+drag</b> up/down · <b>Drag space</b> to orbit · <b>Scroll</b> to zoom · <b>Del</b> removes · <b>Ctrl+Z</b> undo</div>
+<div class="toast" id="toast" role="status"></div>
+<div id="nogl"><p>This device could not start WebGL, so GOOP can't render here.<br>Try a recent Chrome, Edge, Firefox or Safari.</p></div>
+
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const SCALE = 5;                 // marching-cubes geometry -1..1 → world -5..5
+const SUBTRACT = 12;             // field falloff (matches three.js example tuning)
+const $ = s => document.querySelector(s);
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true, preserveDrawingBuffer:true });
+} catch(e) { $('#nogl').style.display = 'grid'; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+$('#stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101010);
+scene.fog = new THREE.Fog(0x101010, 26, 50);
+const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, 0.1, 100);
+const CAM_DIR = new THREE.Vector3(7.2, 3.4, 8.6).normalize();
+function frameCamera() {
+  const a = innerWidth / innerHeight;
+  camera.fov = a < 1 ? 58 : 42;
+  camera.position.copy(CAM_DIR).multiplyScalar(a < 1 ? 16.5 : 11.7);
+  camera.updateProjectionMatrix();
+}
+frameCamera();
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.2);
+keyLight.position.set(5, 9, 4);
+scene.add(keyLight);
+
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(5.4, 48),
+  new THREE.MeshStandardMaterial({ color:0x181818, roughness:1, metalness:0 })
+);
+ground.rotation.x = -Math.PI/2; ground.position.y = -2.62;
+scene.add(ground);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, -0.7, 0);
+controls.enableDamping = true; controls.dampingFactor = 0.08;
+controls.minDistance = 4; controls.maxDistance = 22; controls.maxPolarAngle = Math.PI * 0.62;
+
+/* ---------- material & sculpture ---------- */
+const material = new THREE.MeshPhysicalMaterial({ color:0xF2EFE9, roughness:0.92, metalness:0 });
+const RES = innerWidth < 810 ? 44 : 56;
+const effect = new MarchingCubes(RES, material, false, false, 50000);
+effect.scale.setScalar(SCALE);
+effect.frustumCulled = false;
+scene.add(effect);
+
+const FINISHES = {
+  clay:   { roughness:.92, metalness:0, clearcoat:0,   clearcoatRoughness:0,   sheen:0 },
+  gloss:  { roughness:.16, metalness:0, clearcoat:1,   clearcoatRoughness:.22, sheen:0 },
+  chrome: { roughness:.06, metalness:1, clearcoat:0,   clearcoatRoughness:0,   sheen:0 },
+  candy:  { roughness:.3,  metalness:0, clearcoat:1,   clearcoatRoughness:.1,  sheen:1 }
+};
+const COLOURS = ['#F2EFE9','#EE6A12','#839E36','#7FB2D9','#E8A2B4','#F2C230','#B7A6E8','#2B2B2B'];
+
+/* ---------- state ---------- */
+const starter = () => ([
+  { x:0,    y:-1.15, z:0,    r:1.5,  carve:false },
+  { x:-1.35, y:-1.65, z:0.35, r:1.0,  carve:false },
+  { x:1.25, y:-1.75, z:-0.25, r:0.9,  carve:false }
+]);
+let blobs = starter();
+let blend = 55, finish = 'clay', colour = '#F2EFE9';
+let selected = 0, dirty = true, history = [];
+
+try {
+  const saved = JSON.parse(localStorage.getItem('goop-scene') || 'null');
+  if (saved && Array.isArray(saved.blobs) && saved.blobs.length) {
+    blobs = saved.blobs; blend = saved.blend ?? 55;
+    finish = saved.finish || 'clay'; colour = saved.colour || '#F2EFE9';
+  }
+} catch(e) {}
+
+const iso = () => 130 - blend * 1.05;               // blend 0..100 → isolation 130..25
+function rebuild() {
+  effect.isolation = iso();
+  effect.reset();
+  for (const b of blobs) {
+    const strength = (iso() + SUBTRACT) * Math.pow(b.r / 10, 2);
+    effect.addBall((b.x/SCALE + 1)/2, (b.y/SCALE + 1)/2, (b.z/SCALE + 1)/2, b.carve ? -strength : strength, SUBTRACT);
+  }
+  effect.update();
+  dirty = false;
+}
+
+/* ---------- selection proxies ---------- */
+const proxyMat = new THREE.MeshBasicMaterial({ transparent:true, opacity:0, depthWrite:false, colorWrite:false });
+const proxies = [];
+const ring = new THREE.Mesh(
+  new THREE.SphereGeometry(1, 14, 10),
+  new THREE.MeshBasicMaterial({ color:0xEE6A12, wireframe:true, transparent:true, opacity:0.38 })
+);
+ring.visible = false; scene.add(ring);
+function syncProxies() {
+  while (proxies.length < blobs.length) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), proxyMat);
+    p.userData.i = proxies.length; scene.add(p); proxies.push(p);
+  }
+  proxies.forEach((p, i) => {
+    p.visible = i < blobs.length;
+    if (i < blobs.length) { const b = blobs[i]; p.position.set(b.x, b.y, b.z); p.scale.setScalar(Math.max(b.r, 0.5)); }
+  });
+  if (selected >= 0 && blobs[selected]) {
+    const b = blobs[selected];
+    ring.visible = true; ring.position.set(b.x, b.y, b.z); ring.scale.setScalar(b.r * 1.12);
+  } else ring.visible = false;
+}
+
+/* ---------- history / persistence ---------- */
+const snapshot = () => JSON.stringify({ blobs, blend, finish, colour });
+function pushHistory() {
+  history.push(snapshot());
+  if (history.length > 50) history.shift();
+  $('#undoBtn').disabled = false;
+}
+function applyState(json) {
+  const s = JSON.parse(json);
+  blobs = s.blobs; blend = s.blend; finish = s.finish; colour = s.colour;
+  selected = Math.min(selected, blobs.length - 1);
+  syncUI(); dirty = true; persist();
+}
+function persist() { try { localStorage.setItem('goop-scene', snapshot()); } catch(e) {} }
+$('#undoBtn').disabled = true;
+
+/* ---------- UI ---------- */
+const toastEl = $('#toast'); let toastT;
+function toast(msg) {
+  toastEl.textContent = msg; toastEl.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+const swWrap = $('#swatches');
+for (const c of COLOURS) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'sw'; b.style.background = c; b.dataset.c = c;
+  b.setAttribute('aria-label', 'Colour ' + c);
+  b.onclick = () => { colour = c; material.color.set(c); syncUI(); persist(); };
+  swWrap.appendChild(b);
+}
+const customColour = document.createElement('input');
+customColour.type = 'color'; customColour.setAttribute('aria-label', 'Custom colour');
+customColour.oninput = () => { colour = customColour.value; material.color.set(colour); syncUI(); persist(); };
+swWrap.appendChild(customColour);
+
+function syncUI() {
+  $('#blend').value = blend; $('#blendVal').textContent = blend;
+  $('#sceneInfo').firstChild.textContent = `${blobs.length} blob${blobs.length === 1 ? '' : 's'} · drag one to move it, `;
+  const b = blobs[selected];
+  $('#blobSect').style.opacity = b ? 1 : 0.45;
+  $('#blobTitle').textContent = b ? `Blob ${selected + 1} of ${blobs.length}` : 'No blob selected';
+  if (b) {
+    $('#size').value = Math.round(b.r * 100); $('#sizeVal').textContent = b.r.toFixed(1);
+    $('#modeAdd').setAttribute('aria-pressed', String(!b.carve));
+    $('#modeCarve').setAttribute('aria-pressed', String(b.carve));
+  }
+  document.querySelectorAll('#finishes .chip').forEach(ch => ch.setAttribute('aria-pressed', String(ch.dataset.f === finish)));
+  document.querySelectorAll('.sw').forEach(s => s.setAttribute('aria-pressed', String(s.dataset.c.toLowerCase() === colour.toLowerCase())));
+  customColour.value = colour;
+  applyFinish();
+}
+function applyFinish() {
+  const f = FINISHES[finish]; if (!f) return;
+  Object.assign(material, { roughness:f.roughness, metalness:f.metalness, clearcoat:f.clearcoat, clearcoatRoughness:f.clearcoatRoughness });
+  material.sheen = f.sheen; material.sheenRoughness = 0.5;
+  material.sheenColor = new THREE.Color(0xffffff);
+  material.color.set(colour);
+  material.needsUpdate = true;
+}
+document.querySelectorAll('#finishes .chip').forEach(ch => ch.onclick = () => { finish = ch.dataset.f; applyFinish(); syncUI(); persist(); });
+
+$('#blend').addEventListener('input', e => { blend = +e.target.value; $('#blendVal').textContent = blend; dirty = true; });
+$('#blend').addEventListener('change', () => { pushHistory(); persist(); });
+$('#size').addEventListener('input', e => {
+  const b = blobs[selected]; if (!b) return;
+  b.r = +e.target.value / 100; $('#sizeVal').textContent = b.r.toFixed(1); dirty = true;
+});
+$('#size').addEventListener('change', () => { pushHistory(); persist(); });
+$('#modeAdd').onclick = () => setMode(false);
+$('#modeCarve').onclick = () => setMode(true);
+function setMode(carve) {
+  const b = blobs[selected]; if (!b || b.carve === carve) return;
+  b.carve = carve; pushHistory(); syncUI(); dirty = true; persist();
+}
+$('#dupBtn').onclick = () => {
+  const b = blobs[selected]; if (!b) return;
+  blobs.push({ ...b, x: Math.min(4.2, b.x + b.r + 0.4) });
+  selected = blobs.length - 1; pushHistory(); syncUI(); dirty = true; persist();
+};
+$('#delBtn').onclick = deleteSelected;
+function deleteSelected() {
+  if (!blobs[selected]) return;
+  blobs.splice(selected, 1);
+  selected = Math.min(selected, blobs.length - 1);
+  pushHistory(); syncUI(); dirty = true; persist();
+}
+$('#addBtn').onclick = () => {
+  blobs.push({ x: (Math.random() * 1.6 - 0.8), y: -0.6, z: (Math.random() * 1.6 - 0.8), r: 1.1, carve: false });
+  selected = blobs.length - 1; pushHistory(); syncUI(); dirty = true; persist();
+  toast('Blob added — drag it into place');
+};
+$('#undoBtn').onclick = () => {
+  const prev = history.pop();
+  if (prev) applyState(prev);
+  $('#undoBtn').disabled = history.length === 0;
+};
+
+/* save / load */
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+$('#saveBtn').onclick = () => { download(new Blob([snapshot()], { type:'application/json' }), 'my-sculpture.goop.json'); toast('Scene saved as JSON'); };
+$('#loadBtn').onclick = () => $('#fileIn').click();
+$('#fileIn').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  f.text().then(t => {
+    try { pushHistory(); applyState(t); selected = 0; syncUI(); toast('Scene loaded'); }
+    catch(err) { toast('That file is not a GOOP scene'); }
+  });
+  e.target.value = '';
+});
+
+/* exports */
+function buildExportGeometry() {
+  const n = effect.count;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(effect.positionArray.slice(0, n * 3), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(effect.normalArray.slice(0, n * 3), 3));
+  g.scale(SCALE, SCALE, SCALE);
+  return g;
+}
+window.__goop = { effect, blobs: () => blobs, exportStats: () => {
+  const g = buildExportGeometry(); g.computeBoundingBox();
+  const b = g.boundingBox, s = v => Math.round(v * 100) / 100;
+  return { verts: g.getAttribute('position').count, min: [s(b.min.x), s(b.min.y), s(b.min.z)], max: [s(b.max.x), s(b.max.y), s(b.max.z)] };
+} };
+$('#glbBtn').onclick = () => {
+  if (!effect.count) { toast('Nothing to export yet'); return; }
+  const mesh = new THREE.Mesh(buildExportGeometry(), material.clone());
+  new GLTFExporter().parse(mesh,
+    out => { download(new Blob([out], { type:'model/gltf-binary' }), 'goop.glb'); toast('goop.glb exported — opens in Blender & model-viewer'); },
+    err => { console.error(err); toast('GLB export failed in this browser'); },
+    { binary:true });
+};
+$('#pngBtn').onclick = () => {
+  const w = innerWidth, h = innerHeight;
+  ground.visible = false; ring.visible = false; scene.background = null;
+  renderer.setPixelRatio(2); renderer.render(scene, camera);
+  renderer.domElement.toBlob(b => {
+    download(b, 'goop.png'); toast('PNG exported with transparent background');
+    ground.visible = true; scene.background = new THREE.Color(0x101010);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); syncProxies();
+  });
+};
+
+/* ---------- dragging ---------- */
+const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+const groundPlane = new THREE.Plane(), vertPlane = new THREE.Plane(), hitP = new THREE.Vector3();
+let drag = null, downAt = null;
+function castBlobs(e) {
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  const hits = ray.intersectObjects(proxies.filter(p => p.visible), false);
+  return hits.length ? hits[0].object.userData.i : -1;
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  downAt = { x: e.clientX, y: e.clientY };
+  const i = castBlobs(e);
+  if (i >= 0) {
+    selected = i; syncUI();
+    drag = { i, moved: false };
+    controls.enabled = false;
+    renderer.domElement.setPointerCapture(e.pointerId);
+  }
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (!drag) return;
+  const b = blobs[drag.i]; if (!b) return;
+  ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ptr, camera);
+  if (e.shiftKey) {
+    const n = new THREE.Vector3(); camera.getWorldDirection(n); n.y = 0; n.normalize();
+    vertPlane.setFromNormalAndCoplanarPoint(n, new THREE.Vector3(b.x, b.y, b.z));
+    if (ray.ray.intersectPlane(vertPlane, hitP)) b.y = THREE.MathUtils.clamp(hitP.y, -3.1, 3.6);
+  } else {
+    groundPlane.set(new THREE.Vector3(0, 1, 0), -b.y);
+    if (ray.ray.intersectPlane(groundPlane, hitP)) {
+      b.x = THREE.MathUtils.clamp(hitP.x, -4.2, 4.2);
+      b.z = THREE.MathUtils.clamp(hitP.z, -4.2, 4.2);
+    }
+  }
+  drag.moved = true; dirty = true;
+});
+renderer.domElement.addEventListener('pointerup', e => {
+  if (drag && drag.moved) { pushHistory(); persist(); }
+  if (!drag && downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 4 && castBlobs(e) < 0) {
+    selected = -1; syncUI();
+  }
+  drag = null; downAt = null; controls.enabled = true;
+});
+addEventListener('keydown', e => {
+  if (e.key === 'Delete' || e.key === 'Backspace') { if (document.activeElement.tagName !== 'INPUT') deleteSelected(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); $('#undoBtn').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); $('#dupBtn').click(); }
+});
+
+/* ---------- loop ---------- */
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = camera.aspect < 1 ? 58 : 42;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+syncUI(); syncProxies();
+renderer.setAnimationLoop(() => {
+  if (dirty) rebuild();
+  syncProxies();
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
